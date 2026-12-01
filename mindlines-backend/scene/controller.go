@@ -1,11 +1,16 @@
 package scene
 
 import (
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"os"
+	"strconv"
+
 	"github.com/fredericobormann/mindlines-web/mindlines-backend/helper"
 	"github.com/gin-gonic/gin"
 	"github.com/open-spaced-repetition/go-fsrs/v3"
-	"net/http"
-	"strconv"
 )
 
 type Controller struct {
@@ -19,10 +24,39 @@ func (controller *Controller) RegisterRoutes(router *gin.RouterGroup) {
 	router.POST("/scenes/:id", controller.LearnLine)
 }
 
+// sceneIndexParam reads the scene index from the path. Scene indices are
+// uint8, so the value has to be range checked before the conversion -- casting
+// straight away would wrap 300 to 44 and serve a different scene.
+func sceneIndexParam(c *gin.Context) (uint8, error) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		return 0, err
+	}
+	if id < 0 || id > math.MaxUint8 {
+		return 0, fmt.Errorf("scene index out of range: %d", id)
+	}
+	return uint8(id), nil
+}
+
+// abortWithMappedError answers with the status matching the kind of failure:
+// a bad request for anything the caller got wrong, 404 for a scene that does
+// not exist and 500 only for genuine server problems.
+func abortWithMappedError(c *gin.Context, err error) {
+	switch {
+	case errors.Is(err, ErrLineIndexOutOfRange), errors.Is(err, ErrInvalidRating):
+		_ = c.AbortWithError(http.StatusBadRequest, err)
+	case errors.Is(err, os.ErrNotExist):
+		_ = c.AbortWithError(http.StatusNotFound, err)
+	default:
+		_ = c.AbortWithError(http.StatusInternalServerError, err)
+	}
+}
+
 func (controller *Controller) GetSceneList(c *gin.Context) {
 	scenes, err := controller.Service.GetAll()
 	if err != nil {
-		_ = c.AbortWithError(http.StatusNotFound, err)
+		abortWithMappedError(c, err)
+		return
 	}
 
 	c.JSON(http.StatusOK, helper.Map(scenes, func(el MetaScene) MetaSceneDto {
@@ -31,63 +65,43 @@ func (controller *Controller) GetSceneList(c *gin.Context) {
 }
 
 func (controller *Controller) GetScene(c *gin.Context) {
-	idParam := c.Param("id")
-	id, err := strconv.Atoi(idParam)
+	id, err := sceneIndexParam(c)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
 
-	scene, err := controller.Service.GetByIndex(uint8(id))
+	scene, err := controller.Service.GetByIndex(id)
 	if err != nil {
-		_ = c.AbortWithError(http.StatusNotFound, err)
+		abortWithMappedError(c, err)
+		return
 	}
 
 	c.JSON(http.StatusOK, scene.ToDto(controller.FSRS))
 }
 
-func (controller *Controller) UpdateLine(c *gin.Context) {
-	idParam := c.Param("id")
-	//lineNumberParam := c.Query("lineNumber")
-	_, err := strconv.Atoi(idParam)
-	if err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
-		return
-	}
-
-	//lineNumber, err := strconv.Atoi(lineNumberParam)
-	if err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
-		return
-	}
-
-	//controller.Service.UpdateLine(lineNumber, )
-}
-
 func (controller *Controller) LearnLine(c *gin.Context) {
-	idParam := c.Param("id")
-	id, err := strconv.Atoi(idParam)
-	if err != nil {
-		_ = c.AbortWithError(http.StatusBadRequest, err)
-		return
-	}
-	indexParam := c.Query("lineIndex")
-	index, err := strconv.Atoi(indexParam)
+	id, err := sceneIndexParam(c)
 	if err != nil {
 		_ = c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
 
-	ratingParam := c.Query("rating")
-	rating, err := strconv.Atoi(ratingParam)
+	index, err := strconv.Atoi(c.Query("lineIndex"))
 	if err != nil {
 		_ = c.AbortWithError(http.StatusBadRequest, err)
 		return
 	}
 
-	scene, err := controller.Service.LearnLine(uint16(index), fsrs.Rating(rating), uint8(id))
+	rating, err := strconv.Atoi(c.Query("rating"))
 	if err != nil {
-		_ = c.AbortWithError(http.StatusInternalServerError, err)
+		_ = c.AbortWithError(http.StatusBadRequest, err)
+		return
+	}
+
+	scene, err := controller.Service.LearnLine(index, fsrs.Rating(rating), id)
+	if err != nil {
+		abortWithMappedError(c, err)
 		return
 	}
 

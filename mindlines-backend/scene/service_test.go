@@ -67,3 +67,60 @@ func TestService_UpdateLine(t *testing.T) {
 	}
 	assert.Equal(t, scene.Content[1].Line, newLine.Line)
 }
+
+func TestService_LearnLineRejectsOutOfRangeIndex(t *testing.T) {
+	tm := setupTest()
+	defer cleanUp()
+
+	before, err := tm.Service.GetByIndex(dummyScene.Index)
+	assert.NoError(t, err)
+
+	for _, index := range []int{-1, len(dummyScene.Content), 9999} {
+		_, err = tm.Service.LearnLine(index, fsrs.Good, dummyScene.Index)
+		assert.ErrorIs(t, err, ErrLineIndexOutOfRange, "line index %d should be rejected", index)
+	}
+
+	after, err := tm.Service.GetByIndex(dummyScene.Index)
+	assert.NoError(t, err)
+	assert.Equal(t, before, after, "a rejected rating must leave the scene file untouched")
+}
+
+func TestService_LearnLineRejectsInvalidRating(t *testing.T) {
+	tm := setupTest()
+	defer cleanUp()
+
+	// Repeat only returns the keys 1..4, so any other rating used to store a
+	// zero card and wipe the progress of that line.
+	for _, rating := range []fsrs.Rating{-1, 0, 5, 99} {
+		_, err := tm.Service.LearnLine(0, rating, dummyScene.Index)
+		assert.ErrorIs(t, err, ErrInvalidRating, "rating %d should be rejected", rating)
+	}
+
+	scene, err := tm.Service.GetByIndex(dummyScene.Index)
+	assert.NoError(t, err)
+	assert.Equal(t, uint64(0), scene.Content[0].Card.Reps, "a rejected rating must not reset the card")
+	assert.Equal(t, dummyScene.Content[0].Card.Due, scene.Content[0].Card.Due)
+}
+
+func TestService_LearnLineAcceptsEveryValidRating(t *testing.T) {
+	tm := setupTest()
+	defer cleanUp()
+
+	for _, rating := range []fsrs.Rating{fsrs.Again, fsrs.Hard, fsrs.Good, fsrs.Easy} {
+		scene, err := tm.Service.LearnLine(0, rating, dummyScene.Index)
+		if assert.NoError(t, err, "rating %d should be accepted", rating) {
+			assert.True(t, scene.Content[0].Card.Due.After(time.Now()), "rating %d should schedule the card into the future", rating)
+		}
+	}
+}
+
+func TestService_UpdateLineRejectsOutOfRangeIndex(t *testing.T) {
+	tm := setupTest()
+	defer cleanUp()
+
+	newLine := Line{Character: "ROMEO", Line: "Wherefore art thou Romeo?", Card: fsrs.NewCard()}
+	for _, index := range []int{-1, len(dummyScene.Content), 9999} {
+		_, err := tm.Service.UpdateLine(index, newLine, dummyScene.Index)
+		assert.ErrorIs(t, err, ErrLineIndexOutOfRange, "line index %d should be rejected", index)
+	}
+}

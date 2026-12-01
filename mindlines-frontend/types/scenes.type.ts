@@ -17,7 +17,7 @@ export type Line = {
     good: string,
     easy: string,
   },
-  dueTime: Date,
+  dueTime: string,
 }
 
 export const answers = {

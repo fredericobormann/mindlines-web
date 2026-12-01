@@ -1,89 +1,47 @@
 <script setup lang="ts">
-import { type Answer, answers, type Character, type Line, type SceneContent } from "~/types/scenes.type";
+import { type Answer, answers, type Character, type SceneContent } from "~/types/scenes.type";
+import { useSceneLearning } from "~/composables/useSceneLearning";
 
-type LearningState = 'asking' | 'checking';
+  const MY_CHARACTER: Character = 'Erzähler';
 
   const route = useRoute();
   const queryClient = useQueryClient();
   const backendUrl = useRuntimeConfig().public.backendUrl;
-  const { data: scene, isLoading, error } = useQuery<SceneContent>({
+  const { data: scene, error } = useQuery<SceneContent>({
     queryFn: async () => (await fetch(`${backendUrl}/scenes/${route.params.id}`)).json(),
     queryKey: ['scene', route.params.id],
   });
+
+  const {
+    learningState,
+    visibleLines,
+    reviewedLine,
+    currentReviewTimes,
+    couldJumpBack,
+    reveal,
+    advance,
+    jumpToEarliestDueLine,
+  } = useSceneLearning(scene, MY_CHARACTER);
 
   const { mutate: saveCardRating, isPending: isSaveCardRatingPending } = useMutation({
     mutationKey: ['scene', route.params.id, 'learn'],
     mutationFn: async (vars : {lineIndex: number, rating: Answer}) => (await fetch(`${backendUrl}/scenes/${route.params.id}?lineIndex=${vars.lineIndex}&rating=${answers[vars.rating]}`, {
       method: 'POST',
     })).json(),
-    onSuccess(data, variables, context) {
+    onSuccess(data) {
         queryClient.setQueryData(['scene', route.params.id], data);
-        increaseLineIfNecessary();
-        learningState.value = 'asking';
+        advance();
     },
   })
-
-  const MY_CHARACTER: Character = 'Erzähler';
-  const currentLine = ref<number | undefined>(findNextCharacterLine(scene.value?.content, 0, MY_CHARACTER));
-  const learningState = ref<LearningState>('asking')
-
-  watch(scene, s => {
-    if(currentLine.value == undefined && s) {
-      currentLine.value = findNextCharacterLine(s.content, 0, MY_CHARACTER);
-    }
-  })
-
-  const visibleLines = computed(() => scene.value?.content.slice(0, currentLine.value ?? 0))
 
   watch(visibleLines, async _ => {
     await nextTick();
     window.scrollTo(0, document.body.scrollHeight);
   })
 
-  function increaseLineIfNecessary() {
-    currentLine.value = findNextCharacterLine(scene.value?.content, (currentLine.value ?? - 1), MY_CHARACTER);
-  }
-
-  function reveal() {
-    if(currentLine.value == undefined) return;
-    currentLine.value += 1;
-    learningState.value = 'checking';
-  }
-
-  function jumpToEarliestDueLine() {
-    if (earliestDueLine.value == undefined) {
-      return;
-    }
-    currentLine.value = earliestDueLine.value;
-  }
-
-  const earliestDueLine = computed(() => {
-    return scene.value?.content.findIndex(l => l.character == MY_CHARACTER && new Date(l.dueTime).getTime() < new Date().getTime());
-  });
-
-  const couldJumpBack = computed(() => {
-    return earliestDueLine.value != undefined && currentLine.value != undefined && earliestDueLine.value + 1 < currentLine.value;
-  });
-
-  const currentReviewTimeValues = computed(() => {
-    if (scene.value == undefined || currentLine.value == undefined) {
-      return;
-    }
-    return scene.value.content[currentLine.value].reviewTimes;
-  })
-
-  function findNextCharacterLine(lines?: Line[], startFrom: number = 0, character: Character = MY_CHARACTER) {
-    const lineIx = lines?.slice(startFrom).findIndex(l => l.character === character && new Date(l.dueTime).getTime() < new Date().getTime());
-    if (lineIx == undefined) {
-      return;
-    }
-    return lineIx + startFrom;
-  }
-
   function saveAnswer(answer: Answer) {
-    if (currentLine.value == undefined) return;
-    if (!scene.value?.content?.[currentLine.value - 1]) return;
-    saveCardRating({lineIndex: currentLine.value - 1, rating: answer })
+    if (reviewedLine.value == undefined) return;
+    saveCardRating({lineIndex: reviewedLine.value, rating: answer })
   }
 </script>
 
@@ -110,12 +68,16 @@ type LearningState = 'asking' | 'checking';
       </p>
     </div>
     <div class="justify-center flex flex-row">
-      <UButton v-if="learningState === 'asking'" class="fixed bottom-8" @click="reveal" size="xl">Continue</UButton>
+      <div v-if="learningState === 'finished'" class="fixed bottom-8 flex flex-col items-center gap-y-2">
+        <p class="text-gray-500">Nothing due in this scene.</p>
+        <UButton to="/" color="white" variant="solid" size="xl">Back to scenes</UButton>
+      </div>
+      <UButton v-else-if="learningState === 'asking'" class="fixed bottom-8" @click="reveal" size="xl">Continue</UButton>
       <UButtonGroup v-else-if="learningState === 'checking' && !isSaveCardRatingPending" class="fixed bottom-8" size="xl">
-        <UButton @click="saveAnswer('again')" color="red">Again<br />{{ currentReviewTimeValues?.again }}</UButton>
-        <UButton @click="saveAnswer('hard')" color="gray">Hard<br />{{ currentReviewTimeValues?.hard }}</UButton>
-        <UButton @click="saveAnswer('good')">Good<br />{{ currentReviewTimeValues?.good }}</UButton>
-        <UButton @click="saveAnswer('easy')" color="blue">Easy<br />{{ currentReviewTimeValues?.easy }}</UButton>
+        <UButton @click="saveAnswer('again')" color="red">Again<br />{{ currentReviewTimes?.again }}</UButton>
+        <UButton @click="saveAnswer('hard')" color="gray">Hard<br />{{ currentReviewTimes?.hard }}</UButton>
+        <UButton @click="saveAnswer('good')">Good<br />{{ currentReviewTimes?.good }}</UButton>
+        <UButton @click="saveAnswer('easy')" color="blue">Easy<br />{{ currentReviewTimes?.easy }}</UButton>
       </UButtonGroup>
       <NuxtLoadingIndicator v-if="isSaveCardRatingPending" />
     </div>

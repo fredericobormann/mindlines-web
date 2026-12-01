@@ -2,6 +2,7 @@ package scene
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/fredericobormann/mindlines-web/mindlines-backend/helper"
 	"github.com/open-spaced-repetition/go-fsrs/v3"
@@ -13,6 +14,25 @@ import (
 
 type Service struct {
 	fsrs fsrs.FSRS
+}
+
+// ErrLineIndexOutOfRange is returned when a line index does not address a line
+// of the requested scene.
+var ErrLineIndexOutOfRange = errors.New("line index out of range")
+
+// ErrInvalidRating is returned for ratings outside the FSRS range 1 (again) to
+// 4 (easy). The scheduling map returned by Repeat only holds those four keys,
+// so indexing it with anything else yields a zero card and would silently wipe
+// the learning progress of that line.
+var ErrInvalidRating = errors.New("invalid rating")
+
+// checkLineIndex guards every write against an index outside the scene, which
+// would otherwise panic on the slice access.
+func checkLineIndex(index int, scene Scene, sceneNumber uint8) error {
+	if index < 0 || index >= len(scene.Content) {
+		return fmt.Errorf("%w: %d, scene %d has %d lines", ErrLineIndexOutOfRange, index, sceneNumber, len(scene.Content))
+	}
+	return nil
 }
 
 func (s *Service) GetAll() ([]MetaScene, error) {
@@ -41,9 +61,13 @@ func (s *Service) GetByIndex(index uint8) (Scene, error) {
 	return *scene, nil
 }
 
-func (s *Service) UpdateLine(index uint16, line Line, sceneNumber uint8) (Scene, error) {
+func (s *Service) UpdateLine(index int, line Line, sceneNumber uint8) (Scene, error) {
 	scene, err := s.GetByIndex(sceneNumber)
 	if err != nil {
+		return Scene{}, err
+	}
+
+	if err = checkLineIndex(index, scene, sceneNumber); err != nil {
 		return Scene{}, err
 	}
 
@@ -84,9 +108,17 @@ func (s *Service) SaveScene(scene Scene, sceneNumber uint8) error {
 	return err
 }
 
-func (s *Service) LearnLine(index uint16, rating fsrs.Rating, sceneNumber uint8) (Scene, error) {
+func (s *Service) LearnLine(index int, rating fsrs.Rating, sceneNumber uint8) (Scene, error) {
+	if rating < fsrs.Again || rating > fsrs.Easy {
+		return Scene{}, fmt.Errorf("%w: %d, expected %d (again) to %d (easy)", ErrInvalidRating, rating, fsrs.Again, fsrs.Easy)
+	}
+
 	scene, err := s.GetByIndex(sceneNumber)
 	if err != nil {
+		return Scene{}, err
+	}
+
+	if err = checkLineIndex(index, scene, sceneNumber); err != nil {
 		return Scene{}, err
 	}
 
