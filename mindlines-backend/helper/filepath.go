@@ -5,25 +5,29 @@ import (
 	"path/filepath"
 )
 
+// getProjectRoot walks up from the working directory looking for the module's
+// go.mod. The release container image ships no go.mod -- there the content
+// folder sits next to the binary, so the lookup falls back to the working
+// directory.
 func getProjectRoot() string {
 	wd, err := os.Getwd()
 	if err != nil {
 		panic(err)
 	}
 
+	dir := wd
 	for {
-		// Check if "go.mod" exists (adjust this if needed)
-		if _, err := os.Stat(filepath.Join(wd, "go.mod")); err == nil {
-			return wd
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return dir
 		}
 
 		// Move up one directory
-		parent := filepath.Dir(wd)
-		if parent == wd {
-			// Reached the root of the filesystem
-			panic("project root not found")
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			// Reached the root of the filesystem without finding go.mod
+			return wd
 		}
-		wd = parent
+		dir = parent
 	}
 }
 
