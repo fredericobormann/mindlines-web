@@ -4,7 +4,7 @@ export type Scene = {
   index: number,
 };
 
-export const characters = ['BIEDERMANN', 'BABETTE', 'SCHMITZ', 'EISENRING', 'ANNA', 'CHOR', 'CHORFÜHRER', 'DR. PHIL'] as const;
+export const characters = ['Alle', 'Arbeiter', 'Butler I', 'Butler II', 'Butler III', 'Cop', 'Daisy', 'E1', 'E2', 'E3', 'E4', 'Erzähler', 'Gast 1', 'Gast 2', 'Gast 3', 'Gast 4', 'Gast 5', 'Gatsby', 'Jordan', 'Mich.', 'Mr. MK', 'Mrs. MK', 'Myrtle', 'Nick', 'REGIE', 'Slagle', 'Tom', 'Wilson', 'Wolfshiem'] as const;
 
 export type Character = typeof characters[number];
 

@@ -23,7 +23,7 @@ type LearningState = 'asking' | 'checking';
     },
   })
 
-  const MY_CHARACTER: Character = 'BIEDERMANN';
+  const MY_CHARACTER: Character = 'Erzähler';
   const currentLine = ref<number | undefined>(findNextCharacterLine(scene.value?.content, 0, MY_CHARACTER));
   const learningState = ref<LearningState>('asking')
 
@@ -72,7 +72,7 @@ type LearningState = 'asking' | 'checking';
     return scene.value.content[currentLine.value].reviewTimes;
   })
 
-  function findNextCharacterLine(lines?: Line[], startFrom: number = 0, character: Character = 'BIEDERMANN') {
+  function findNextCharacterLine(lines?: Line[], startFrom: number = 0, character: Character = MY_CHARACTER) {
     const lineIx = lines?.slice(startFrom).findIndex(l => l.character === character && new Date(l.dueTime).getTime() < new Date().getTime());
     if (lineIx == undefined) {
       return;
@@ -103,7 +103,7 @@ type LearningState = 'asking' | 'checking';
     <h1 class="text-4xl font-extrabold font-serif">{{ scene?.name }}</h1>
     <div v-if="scene" class="flex-col flex gap-y-4 items-start py-20">
       <p v-for="line of visibleLines" class="font-serif">
-        <mark v-if="line.character === 'BIEDERMANN'" class="mark-teal mark-rounded">{{ line.character }}: {{ line.line }}</mark>
+        <mark v-if="line.character === MY_CHARACTER" class="mark-teal mark-rounded">{{ line.character }}: {{ line.line }}</mark>
         <template v-else>
           {{ line.character }}: {{ line.line }}
         </template>
